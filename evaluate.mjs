@@ -6,6 +6,8 @@
 //
 // Final score = 70% of the automatic checks (0-100) + 30% game quality, which the instructor
 // gives (0-10) as "quality" in submissions.json or with --quality. Without it the grade is pending.
+// Requirements: below the minimum volume (issues, merged PRs) the grade is at most 2, whatever the
+// score. The report also flags commits not authored by the repository owner.
 //
 // Needs Node 18+ and the GitHub CLI (gh), logged in (`gh auth login`; for the Project check the
 // token needs the read:project scope: `gh auth refresh -s read:project`). No npm packages.
@@ -27,6 +29,10 @@ const CO_AUTHOR = /^co-authored-by:/im;
 const CHECKLIST = /^\s*[-*] \[[ xX]\]/m;
 const MIN_ISSUES = 100;
 const MIN_MERGED_PRS = 60;
+const CAP_BELOW_MINIMUM = 2; // highest grade when a minimum is not met
+const MIN_OWN_COMMITS = 0.9; // share of non-merge commits the repository owner must author
+const QUICK_MERGE_MINUTES = 3; // merged sooner than this after the last commit: no time for a review
+const MAX_MERGES_PER_HOUR = 10;
 const REQUIRED_STATUSES = ["Backlog", "Ready to development", "In progress", "QA", "Accepted", "Done"];
 const SECURITY_TOOLS = /\b(npm audit|pnpm audit|yarn audit|audit-ci|codeql|gitleaks|trufflehog|semgrep|dependency-review|osv-scanner|snyk|trivy|bandit|pip-audit|grype|zizmor)\b/gi;
 const MULTIPLAYER_LIBS = [
@@ -138,15 +144,15 @@ export function score(d, opts = {}) {
   const issues = (d.issues ?? []).filter((i) => !i.pull_request && before(i.created_at));
   const goodIssues = issues.filter((i) => (i.labels ?? []).length > 0 && CHECKLIST.test(i.body ?? ""));
   const issueShare = pct(goodIssues.length, issues.length);
-  checks.push(check("Way of working", "W1", `${MIN_ISSUES}+ issues, with a label and a "Done when" checklist`, 6,
-    (issues.length >= MIN_ISSUES ? 2 : issues.length >= MIN_ISSUES / 2 ? 1 : 0) + (issueShare >= 0.8 ? 4 : issueShare >= 0.5 ? 2 : 0),
+  checks.push(check("Way of working", "W1", `${MIN_ISSUES}+ issues, with a label and a "Done when" checklist`, 5,
+    (issues.length >= MIN_ISSUES ? 1 : 0) + (issueShare >= 0.8 ? 4 : issueShare >= 0.5 ? 2 : 0),
     `${issues.length} issues; ${goodIssues.length} (${Math.round(issueShare * 100)}%) with a label and a checklist`));
 
   const merged = (d.pulls ?? []).filter((p) => p.merged_at && before(p.merged_at));
   const closing = merged.filter((p) => CLOSES.test(p.body ?? ""));
   const closeShare = pct(closing.length, merged.length);
-  checks.push(check("Way of working", "W2", `${MIN_MERGED_PRS}+ merged pull requests that close an issue`, 5,
-    (merged.length >= MIN_MERGED_PRS ? 2 : merged.length >= MIN_MERGED_PRS / 2 ? 1 : 0) + (closeShare >= 0.8 ? 3 : closeShare >= 0.5 ? 1 : 0),
+  checks.push(check("Way of working", "W2", `${MIN_MERGED_PRS}+ merged pull requests that close an issue`, 4,
+    (merged.length >= MIN_MERGED_PRS ? 1 : 0) + (closeShare >= 0.8 ? 3 : closeShare >= 0.5 ? 1 : 0),
     `${merged.length} merged PRs; ${closing.length} (${Math.round(closeShare * 100)}%) with "Closes #N"`));
 
   const named = merged.filter((p) => BRANCH.test(p.head?.ref ?? ""));
@@ -167,8 +173,8 @@ export function score(d, opts = {}) {
 
   const coAuthored = commits.filter((c) => CO_AUTHOR.test(msg(c)));
   const aiShare = pct(coAuthored.length, commits.length);
-  checks.push(check("Way of working", "W5", "AI co-authored commits", 2,
-    aiShare >= 0.5 ? 2 : aiShare >= 0.2 ? 1 : 0,
+  checks.push(check("Way of working", "W5", "AI co-authored commits", 1,
+    aiShare >= 0.5 ? 1 : 0,
     `${coAuthored.length} of ${commits.length} commits (${Math.round(aiShare * 100)}%) have a Co-Authored-By trailer`));
 
   const issueNumbers = new Set(issues.map((i) => i.number));
@@ -190,6 +196,27 @@ export function score(d, opts = {}) {
   const days = new Set(commits.map((c) => (c.commit?.author?.date ?? "").slice(0, 10)).filter(Boolean));
   checks.push(check("Way of working", "W7", "commits on three or more days", 3,
     days.size >= 3 ? 3 : days.size === 2 ? 1 : 0, `${days.size} day(s): ${[...days].sort().join(", ")}`));
+
+  // W8: the human review before a merge leaves a trace: a review or comment, time to look, no batch merges
+  const reviewed = merged.filter((p) => p.humanReview === true);
+  const reviewKnown = merged.filter((p) => typeof p.humanReview === "boolean");
+  const reviewShare = pct(reviewed.length, reviewKnown.length);
+  const timed = merged.filter((p) => p.lastCommitAt);
+  const quick = timed.filter((p) => Date.parse(p.merged_at) - Date.parse(p.lastCommitAt) < QUICK_MERGE_MINUTES * 60000);
+  const quickShare = pct(quick.length, timed.length);
+  const perHour = new Map();
+  for (const p of merged) { const h = Math.floor(Date.parse(p.merged_at) / 3600000); perHour.set(h, (perHour.get(h) ?? 0) + 1); }
+  const busiest = [...perHour.entries()].sort((a, b) => b[1] - a[1])[0];
+  const batchHours = [...perHour.values()].filter((n) => n > MAX_MERGES_PER_HOUR).length;
+  const reviewDataRead = reviewKnown.length > 0 || timed.length > 0;
+  checks.push(check("Way of working", "W8", "a human review before every merge", 3,
+    !reviewDataRead ? 0 : (reviewShare >= 0.8 ? 1 : 0) + (timed.length && quickShare <= 0.1 ? 1 : 0) + (merged.length && batchHours === 0 ? 1 : 0),
+    !reviewDataRead ? "review data not read" :
+      `${reviewed.length} of ${reviewKnown.length} merged PRs (${Math.round(reviewShare * 100)}%) have a human review or comment; ` +
+      `${quick.length} merged within ${QUICK_MERGE_MINUTES} minutes of their last commit` +
+      `${quick.length ? ` (${quick.slice(0, 8).map((p) => `#${p.number}`).join(", ")}${quick.length > 8 ? ", …" : ""})` : ""}; ` +
+      `busiest hour: ${busiest ? `${busiest[1]} merges at ${new Date(busiest[0] * 3600000).toISOString().slice(0, 13)}:00Z` : "–"}` +
+      `${batchHours ? ` (${batchHours} hour(s) with more than ${MAX_MERGES_PER_HOUR})` : ""}`));
 
   // ---- Game (20) ----
   const live = d.live ?? {};
@@ -220,7 +247,26 @@ export function score(d, opts = {}) {
 
   const total = checks.reduce((s, c) => s + c.got, 0);
   const max = checks.reduce((s, c) => s + c.max, 0);
-  return { total, max, checks };
+
+  // ---- requirements: not points, but limits on the grade and flags for the instructor ----
+  const owner = (d.owner ?? "").toLowerCase();
+  const authorKnown = commits.filter((c) => c.author?.login || c.commit?.author?.email);
+  const ownCommits = authorKnown.filter((c) => (c.author?.login ?? "").toLowerCase() === owner);
+  const ownShare = pct(ownCommits.length, authorKnown.length);
+  const others = [...new Set(authorKnown.filter((c) => !ownCommits.includes(c)).map((c) => c.author?.login ?? `${c.commit?.author?.name} <${c.commit?.author?.email}>`))];
+  const requirements = [
+    { id: "R1", title: `at least ${MIN_ISSUES} issues`, met: issues.length >= MIN_ISSUES, capsGradeAt: CAP_BELOW_MINIMUM, detail: `${issues.length} issues` },
+    { id: "R2", title: `at least ${MIN_MERGED_PRS} merged pull requests`, met: merged.length >= MIN_MERGED_PRS, capsGradeAt: CAP_BELOW_MINIMUM, detail: `${merged.length} merged PRs` },
+    { id: "R3", title: `at least ${Math.round(MIN_OWN_COMMITS * 100)}% of the commits authored by the repository owner`, met: !owner || !authorKnown.length || ownShare >= MIN_OWN_COMMITS, capsGradeAt: null,
+      detail: !owner ? "owner unknown" : `${ownCommits.length} of ${authorKnown.length} non-merge commits (${Math.round(ownShare * 100)}%) by ${d.owner}${others.length ? `; others: ${others.slice(0, 5).join(", ")}` : ""}` },
+  ];
+  return { total, max, checks, requirements };
+}
+
+/** The lowest grade cap among the requirements that are not met, or null. */
+export function gradeCap(report) {
+  const caps = (report.requirements ?? []).filter((r) => !r.met && r.capsGradeAt).map((r) => r.capsGradeAt);
+  return caps.length ? Math.min(...caps) : null;
 }
 
 /** Final grade from points out of 100. */
@@ -236,15 +282,17 @@ export const QUALITY_WEIGHT = 0.3;
  */
 export function finalScore(report, quality) {
   const auto = Math.round(report.total * AUTO_WEIGHT * 10) / 10;
+  const cap = gradeCap(report);
+  const capped = (g) => (cap === null ? g : Math.min(g, cap));
   if (quality === undefined || quality === null || quality === "") {
     const min = Math.round(auto);
     const max = Math.round(auto + QUALITY_WEIGHT * 100);
-    return { auto, quality: null, final: null, grade: null, gradeRange: [gradeOf(min), gradeOf(max)] };
+    return { auto, quality: null, final: null, grade: null, gradeRange: [capped(gradeOf(min)), capped(gradeOf(max))], cap };
   }
   const q = Number(quality);
   if (!Number.isFinite(q) || q < 0 || q > 10) throw new Error(`game quality must be a number from 0 to 10, got ${quality}`);
   const final = Math.round(auto + q * QUALITY_WEIGHT * 10);
-  return { auto, quality: q, final, grade: gradeOf(final), gradeRange: null };
+  return { auto, quality: q, final, grade: capped(gradeOf(final)), gradeRange: null, cap };
 }
 
 // ---- output ------------------------------------------------------------------------------
@@ -261,12 +309,19 @@ export function toMarkdown(results, opts = {}) {
       continue;
     }
     const f = r.final;
-    lines.push(`| ${r.name ?? "–"} | [${r.repo}](https://github.com/${r.repo}) | ${r.report.total}/100 → ${f.auto}/70 | ${f.quality === null ? "pending" : `${f.quality}/10 → ${Math.round(f.quality * 3 * 10) / 10}/30`} | ${f.final === null ? "–" : `${f.final}/100`} | ${f.grade === null ? `pending (${f.gradeRange[0]}–${f.gradeRange[1]})` : `**${f.grade}** (${GRADE_WORDS[f.grade]})`} |`);
+    const capNote = f.cap === null ? "" : ` – at most ${f.cap}: a minimum is not met`;
+    lines.push(`| ${r.name ?? "–"} | [${r.repo}](https://github.com/${r.repo}) | ${r.report.total}/100 → ${f.auto}/70 | ${f.quality === null ? "pending" : `${f.quality}/10 → ${Math.round(f.quality * 3 * 10) / 10}/30`} | ${f.final === null ? "–" : `${f.final}/100`} | ${f.grade === null ? `pending (${f.gradeRange[0]}–${f.gradeRange[1]})` : `**${f.grade}** (${GRADE_WORDS[f.grade]})`}${capNote} |`);
   }
-  lines.push("", "Final score = 70% automatic checks + 30% game quality (0–10, given by the instructor). Grades: 85+ → 5, 70+ → 4, 55+ → 3, 40+ → 2. A proposal: the instructor reviews each report.", "");
+  lines.push("", `Final score = 70% automatic checks + 30% game quality (0–10, given by the instructor). Grades: 85+ → 5, 70+ → 4, 55+ → 3, 40+ → 2. Below the minimum volume the grade is at most ${CAP_BELOW_MINIMUM}. A proposal: the instructor reviews each report.`, "");
   for (const r of results) {
     if (r.error) continue;
     lines.push(`## ${r.name ?? r.repo} – automatic ${r.report.total}/100, final ${r.final.final === null ? "pending game quality" : `${r.final.final}/100, grade ${r.final.grade}`}`, "");
+    const reqs = r.report.requirements ?? [];
+    lines.push("### Requirements", "", "| | Requirement | Details |", "|---|---|---|");
+    for (const q of reqs) {
+      lines.push(`| ${q.met ? "✅" : "❌"} ${q.id} | ${q.title} | ${String(q.detail).replace(/\|/g, "\\|")}${q.met ? "" : q.capsGradeAt ? ` — **not met: grade at most ${q.capsGradeAt}**` : " — **not met: the instructor asks the student**"} |`);
+    }
+    lines.push("", "### Checks", "");
     lines.push("| | Check | Points | Details |", "|---|---|---|---|");
     for (const c of r.report.checks) {
       lines.push(`| ${c.got === c.max ? "✅" : c.got > 0 ? "🟡" : "❌"} ${c.id} | ${c.title} | ${c.got}/${c.max} | ${String(c.detail).replace(/\|/g, "\\|")} |`);
@@ -362,6 +417,18 @@ export async function collect(repo, url) {
   const branchProtected = apiOrNull(`repos/${repo}/branches/${encodeURIComponent(ref)}`)?.protected ?? false;
   const issues = apiAll(`repos/${repo}/issues?state=all`);
   const pulls = apiAll(`repos/${repo}/pulls?state=all`);
+  // A human review: an approving review, or a review or comment with some text, by a person (not a bot), before the merge.
+  const isHumanReview = (x) => x.user?.type === "User" && !/\[bot\]$/.test(x.user?.login ?? "") &&
+    (x.state === "APPROVED" || (x.body ?? "").trim().length >= 10);
+  for (const p of pulls.filter((x) => x.merged_at)) {
+    const prCommits = apiOrNull(`repos/${repo}/pulls/${p.number}/commits?per_page=100`) ?? [];
+    p.lastCommitAt = prCommits.map((c) => c.commit?.committer?.date).filter(Boolean).sort().pop() ?? null;
+    const reviews = apiOrNull(`repos/${repo}/pulls/${p.number}/reviews?per_page=100`);
+    const comments = apiOrNull(`repos/${repo}/issues/${p.number}/comments?per_page=100`);
+    if (reviews === null && comments === null) continue;
+    const beforeMerge = (x) => !x.submitted_at && !x.created_at ? true : Date.parse(x.submitted_at ?? x.created_at) <= Date.parse(p.merged_at);
+    p.humanReview = [...(reviews ?? []), ...(comments ?? [])].some((x) => beforeMerge(x) && isHumanReview(x));
+  }
   const commits = apiAll(`repos/${repo}/commits?sha=${encodeURIComponent(ref)}`);
   let projects = [];
   let projectsError = null;
@@ -377,7 +444,7 @@ export async function collect(repo, url) {
     live.pageOk = live.pageStatus >= 200 && live.pageStatus < 300;
     live.healthOk = live.healthStatus === 200;
   }
-  return { files, tree, workflows, runs, rules, branchProtected, issues, pulls, commits, projects, projectsError, rootScripts, rootScriptsFrom, allDependencies: [...allDependencies], live };
+  return { owner: info.owner?.login ?? repo.split("/")[0], files, tree, workflows, runs, rules, branchProtected, issues, pulls, commits, projects, projectsError, rootScripts, rootScriptsFrom, allDependencies: [...allDependencies], live };
 }
 
 async function main(argv) {
