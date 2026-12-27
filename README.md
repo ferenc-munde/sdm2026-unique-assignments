@@ -12,9 +12,24 @@ The harness is the main part of the grade. The game is what the harness is for.
 ## Deadline and submission
 
 - **Deadline:** 31. December 2026. Work merged after the deadline is not counted.
-- Send your **repository URL** and your **game URL** to the instructor@munde.group email address with your Neptun ID.
+- Submit by email to **instructor@munde.group**, following the [submission template](#submission-template).
 - The repository must be **public** (or invite `ferenc-munde` as a collaborator with read access).
 - The evaluation is **automatic** (see [Grading](#grading)), then checked by an instructor. Run the self-check before you submit.
+
+### Submission template
+
+**Subject:** `SDM 2026 – Harness Engineering – <Neptun ID> – <game name>`
+
+The email contains:
+
+- your **name** and **Neptun ID**,
+- the **repository** URL,
+- the **live game** URL,
+- the **Project board** URL,
+- the **`HARNESS.md`** URL,
+- a **gameplay video** of 1–2 minutes (a link, or the file attached): the instructor sees the game even when the free server is asleep, and sees how it is meant to be played.
+
+Attach the **evaluator's report**: `node evaluate.mjs --repo <your-login>/<your-repo> --url https://<your-game-address>/ > report.md` (see [Self-check](#self-check)).
 
 ## 1. The game
 
@@ -55,10 +70,11 @@ Your repository must contain the following. The automatic evaluator looks for ex
 - **GitHub Project.** One GitHub Project linked to the repository, with every issue on it and a **Status** field (Backlog / Ready to development / In progress / QA / Accepted / Done) that you actually move. See the human gate below.
 - **Branches:** one branch per issue, named `<type>/<issue-number>-<short-description>`, for example `feat/12-room-codes`.
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org/) (`feat: add room codes`), with `Refs #12` on its own line in the body.
-- **Pull requests:** one per issue, into `main`, with `Closes #12` in the description and the template filled in. Merge only when CI is green.
+- **Pull requests:** one per issue, into `main`, with `Closes #12` in the description and the template filled in. Merge only when CI is green. A pull request changes the game or the harness in a meaningful way; tiny or submission-only pull requests do not count toward the minimum.
+- **Human review:** before you merge, leave a review comment (or an approving review) on the pull request that says **what you checked**, for example that you tried the change in the game, read the tests, or ran an eval. Take the time to check each pull request: merging many pull requests within minutes is not a review.
 - **AI first:** let agents do the work, and keep the `Co-Authored-By:` trailer your agent adds to commits.
 - **Steady work:** commits on at least **three different days**. A single dump of the whole project the night before the deadline scores low.
-- **Minimum volume:** at least **100 issues** and **60 merged pull requests**.
+- **Minimum volume:** at least **100 issues** and **60 merged pull requests**. **Below the minimums the grade is at most 2, whatever the score.**
 
 ### The human gate: QA → Accepted
 
@@ -72,7 +88,16 @@ AI agents may move an issue at most to **QA**: that is how an agent reports "don
 | Accepted | **only a human**, after checking the work |
 | Done | after the pull request is merged |
 
-Write this rule into `CLAUDE.md`, so agents never set Accepted or Done themselves. Enforcing it automatically (H8) earns credit.
+Write this rule into `CLAUDE.md`, so agents never set Accepted or Done themselves. Enforcing it automatically (H8) earns credit. An automatic gate must **fail closed**: if it cannot read the status (for example because a token is missing), the check fails; it never lets the pull request through.
+
+## Your own work
+
+This is an individual assignment.
+
+- Make your commits with the **name and email address linked to your own GitHub account**. AI agents appear only as a `Co-Authored-By:` trailer, never as the author. Do not use another person's account or identity, not even to reach an AI tool.
+- You may talk with others about game ideas, but the **plan, the prompts, the harness and the code are your own**.
+- Using another student's repository for this assignment as a basis or reference (its code, `CLAUDE.md`, skills, evals, prompts, structure or plan) limits the grade to **at most 2**. This includes giving it to an AI agent to work from. Copying it is a fail.
+- If two submissions are strikingly similar, both students are asked to explain their work; if they cannot, the limit applies to both.
 
 ## Grading
 
@@ -92,8 +117,10 @@ The evaluator reads your repository through the GitHub API and your game URL ove
 | Area | Points | What is checked |
 |---|---|---|
 | **Harness** | 50 | H1–H11 above: files, sections, CI on PRs, green CI on `main`, protected `main`, at least two skills, a guardrail, at least three evals with a check each, `HARNESS.md` with links, a security check on every PR |
-| **Way of working** | 30 | issues with label and "Done when" (at least 100); merged PRs that close an issue (at least 60); branch names; commit format and issue references; AI co-authored commits; the Project with your issues, the six statuses, and the QA → Accepted rule in `CLAUDE.md`; commits on three or more days |
+| **Way of working** | 30 | issues with label and "Done when" (at least 100); merged PRs that close an issue (at least 60); branch names; commit format and issue references; AI co-authored commits; the Project with your issues, the six statuses, and the QA → Accepted rule in `CLAUDE.md`; commits on three or more days; a human review before every merge (a review or comment on the PR, not merged within 3 minutes of its last commit, at most 10 merges in an hour) |
 | **Game** | 20 | the game URL and its `/health` answer; README "How to play" with players and controls; a multiplayer library in the dependencies; test files for the game rules; bots (in the README and in the code) |
+
+The report also lists the **requirements**, which are not points: at least 100 issues and 60 merged pull requests (below either, the grade is at most 2), and at least 90% of the commits authored by your own GitHub account (if not, the instructor asks you about it).
 
 ### Game quality (30%)
 
@@ -104,7 +131,7 @@ An instructor plays your game with at least two players and gives 0–10 points:
 | **Cooperation:** the players really need each other, and working together is the core of the game | 0–3 |
 | **Complete and fun:** lobby → play → win or lose → play again works, rounds are short, and the game is worth replaying | 0–3 |
 | **Stable:** joining by code or link, playing and reconnecting work without errors or desync | 0–2 |
-| **Clear and polished:** a new player understands what to do from the game and the README, and the game looks and feels finished | 0–2 |
+| **Clear and polished:** a new player understands what to do within the first round (tutorial, practice mode or in-game hints), and the game looks and feels finished | 0–2 |
 
 ### Grade
 
@@ -116,7 +143,9 @@ An instructor plays your game with at least two players and gives 0–10 points:
 | 40–54 | 2 (pass) |
 | 0–39 | 1 (fail) |
 
-The instructor also reviews every automatic report, and can lower the grade if a requirement is met only on paper (for example an empty `HARNESS.md` section or an eval whose check always passes), or raise it for exceptional work. Copying another student's repository is a fail.
+Below the minimum volume (100 issues, 60 merged pull requests) the grade is at most 2, whatever the score. Using another student's repository as a basis or reference also limits the grade to at most 2 (see [Your own work](#your-own-work)).
+
+The instructor also reviews every automatic report, and can lower the grade if a requirement is met only on paper (for example an empty `HARNESS.md` section, an eval whose check always passes, or pull requests split into trivial pieces), or raise it for exceptional work. Copying another student's repository is a fail.
 
 ## Self-check
 
@@ -126,4 +155,4 @@ You can run the evaluator on your own repository before you submit. It needs [No
 node evaluate.mjs --repo <your-login>/<your-repo> --url https://<your-game-address>/
 ```
 
-`evaluate.mjs` is in this repository: clone it, or download the file. The report lists every check with the points it gave and what is missing. The instructors run the same script on your submission. Without the game quality score the report shows your automatic part and the range of grades still possible.
+`evaluate.mjs` is in this repository: clone it, or download the file. The report lists the requirements and every check with the points it gave and what is missing. Save it with `> report.md` and attach it to your submission. The instructors run the same script on your submission. Without the game quality score the report shows your automatic part and the range of grades still possible.
