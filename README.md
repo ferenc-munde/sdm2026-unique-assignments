@@ -95,8 +95,9 @@ Write this rule into `CLAUDE.md`, so agents never set Accepted or Done themselve
 This is an individual assignment.
 
 - Make your commits with the **name and email address linked to your own GitHub account**. AI agents appear only as a `Co-Authored-By:` trailer, never as the author. Do not use another person's account or identity, not even to reach an AI tool.
-- You may talk with others about game ideas, but the **plan, the prompts, the harness and the code are your own**. If two submissions are strikingly similar (the same structure, file names or wording), the instructor asks both students about it.
-- Copying another student's repository is a fail.
+- You may talk with others about game ideas, but the **plan, the prompts, the harness and the code are your own**.
+- Using another student's repository for this assignment as a basis or reference (its code, `CLAUDE.md`, skills, evals, prompts, structure or plan) limits the grade to **at most 2**. This includes giving it to an AI agent to work from. Copying it is a fail.
+- If two submissions are strikingly similar, both students are asked to explain their work; if they cannot, the limit applies to both.
 
 ## Grading
 
@@ -142,7 +143,7 @@ An instructor plays your game with at least two players and gives 0–10 points:
 | 40–54 | 2 (pass) |
 | 0–39 | 1 (fail) |
 
-Below the minimum volume (100 issues, 60 merged pull requests) the grade is at most 2, whatever the score.
+Below the minimum volume (100 issues, 60 merged pull requests) the grade is at most 2, whatever the score. Using another student's repository as a basis or reference also limits the grade to at most 2 (see [Your own work](#your-own-work)).
 
 The instructor also reviews every automatic report, and can lower the grade if a requirement is met only on paper (for example an empty `HARNESS.md` section, an eval whose check always passes, or pull requests split into trivial pieces), or raise it for exceptional work. Copying another student's repository is a fail.
 
