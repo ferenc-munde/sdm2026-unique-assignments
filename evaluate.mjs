@@ -435,8 +435,9 @@ export async function collect(repo, url) {
   try { projects = readProjects(repo); } catch (e) { projectsError = String(e.stderr || e.message).split("\n")[0]; }
 
   const readme = files["README.md"] ?? "";
+  const isUrl = (u) => { try { return Boolean(new URL(u)); } catch { return false; } };
   const gameUrl = url ?? readme.split("\n").filter((l) => /play|live|game|demo/i.test(l))
-    .map((l) => /https?:\/\/[^\s)>\]]+/.exec(l)?.[0]).find((u) => u && !/github\.com/.test(u)) ?? null;
+    .map((l) => /https?:\/\/[^\s)>\]`]+/.exec(l)?.[0]).find((u) => u && isUrl(u) && !/github\.com/.test(u)) ?? null;
   const live = { url: gameUrl };
   if (gameUrl) {
     live.pageStatus = await httpStatus(gameUrl);
